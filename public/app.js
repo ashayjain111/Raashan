@@ -1,0 +1,264 @@
+const main=document.querySelector('#main');
+const account=document.querySelector('#account');
+const dialog=document.querySelector('#dialog');
+const content=document.querySelector('#dialog-content');
+const notice=document.querySelector('#notice');
+const icons={Flour:'🌾',Rice:'🍚',Pulses:'🫘',Oil:'🫗',Pantry:'🧂'};
+const roleNames={resident:'Resident',coordinator:'Coordinator',supplier:'Wholesaler',admin:'Platform admin'};
+const money=value=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:value%100?2:0}).format(value/100);
+const date=value=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(value)+' IST';
+const label=value=>value.replaceAll('_',' ');
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let config,market,session,noticeTimer,refreshing=false;
+let role=sessionStorage.getItem('raashan-role')||'resident',tab='deals',category='All';
+let selected=new URLSearchParams(location.search).get('deal');
+let checkoutScript;
+const product=id=>market.products.find(p=>p.id===id);
+const getDeal=id=>market.deals.find(d=>d.id===id);
+
+function message(text){
+  notice.textContent=text;
+  clearTimeout(noticeTimer);
+  noticeTimer=setTimeout(()=>notice.textContent='',5200);
+}
+function saveSession(value){
+  session=value;
+  if(value)sessionStorage.setItem('raashan-session',JSON.stringify(value));
+  else sessionStorage.removeItem('raashan-session');
+}
+async function auth(grant,payload){
+  const response=await fetch(config.url+'/auth/v1/token?grant_type='+grant,{
+    method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},body:JSON.stringify(payload)
+  });
+  const data=await response.json();
+  if(!response.ok)throw new Error('Sign-in failed. Check your credentials and invitation.');
+  saveSession(data);
+}
+async function api(action,input){
+  const headers={'Content-Type':'application/json'};
+  if(config.demo)headers['X-Demo-Role']=role;
+  else if(session){
+    if(session.expires_at*1000<Date.now()+30000){
+      try{await auth('refresh_token',{refresh_token:session.refresh_token});}
+      catch(error){saveSession(null);throw error;}
+    }
+    headers.Authorization='Bearer '+session.access_token;
+  }
+  const response=await fetch('/api/'+action,{method:input?'POST':'GET',headers,body:input?JSON.stringify(input):undefined,cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Could not complete the request.');
+  return data;
+}
+function renderAccount(){
+  account.className='account';
+  account.innerHTML=config.demo
+    ? '<span>Demo role</span><select id="role" aria-label="Demo role">'+Object.entries(roleNames).map(([id,name])=>'<option value="'+id+'" '+(id===role?'selected':'')+'>'+name+'</option>').join('')+'</select>'
+    : session?'<button class="secondary" data-action="logout">Sign out</button>':'';
+}
+function render(){
+  renderAccount();
+  document.querySelectorAll('nav [data-tab]').forEach(button=>{
+    button.classList.toggle('selected',button.dataset.tab===tab);
+    button.textContent=button.dataset.tab==='deals'?'Deals':market?.role==='resident'?'My orders':'Dashboard';
+  });
+  if(!config.demo&&!session){
+    main.innerHTML='<section class="panel"><h2>Sign in to your society</h2><p class="muted">Use the account your society coordinator invited.</p><form id="sign-in" class="stack"><label>Email <input name="email" type="email" autocomplete="email" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label><div><button class="primary">Sign in</button></div></form></section>';
+    return;
+  }
+  if(!market)return;
+  const banner=config.demo?'<p class="notice">Demo mode · Payments and refunds are simulated.</p>':'';
+  main.innerHTML=banner+(tab==='deals'?dealsPage():ordersPage());
+}
+function dealsPage(){
+  const visible=market.deals.filter(deal=>(category==='All'||product(deal.product).category===category)&&(!selected||deal.id===selected));
+  const categories=['All',...new Set(market.products.map(p=>p.category))];
+  return '<section class="hero"><div><div class="eyebrow">'+esc(market.society||'Society group buying')+'</div><h1>Better prices.<br>Together.</h1><p>Pool your pantry orders with neighbours and collect your staples at one society pickup.</p></div><span class="hero-art" aria-hidden="true">🧺</span></section>'+
+    '<section class="section"><div class="section-title"><div><h2>Society deals</h2><p class="muted">More paid packs unlock lower prices.</p></div>'+
+    (selected?'<button class="secondary" data-action="all">Show all deals</button>':'')+'</div>'+
+    '<div class="filters">'+categories.map(item=>'<button class="pill '+(item===category?'active':'')+'" data-category="'+item+'" aria-pressed="'+(item===category)+'">'+item+'</button>').join('')+'</div>'+
+    (visible.length?'<div class="grid">'+visible.map(dealCard).join('')+'</div>':'<p class="empty">No deals in this view.</p>')+'</section>';
+}
+function dealCard(deal){
+  const p=product(deal.product);
+  const next=deal.tiers.find(([minimum])=>minimum>deal.units);
+  const reached=deal.tiers.filter(([minimum])=>minimum<=deal.units).at(-1);
+  const price=deal.price??reached?.[1]??deal.tiers[0][1];
+  const best=deal.tiers.at(-1)[1];
+  const target=next?.[0]??deal.tiers.at(-1)[0];
+  return '<article class="card"><div class="product-visual '+p.category+'" aria-hidden="true">'+icons[p.category]+'</div>'+
+    '<div><div class="row"><span class="tag">'+p.category+'</span><span class="small muted">'+label(deal.status)+'</span></div><h3>'+esc(p.name)+'</h3><p class="muted">'+esc(p.pack)+' pack</p></div>'+
+    '<div><span class="price">'+money(price)+'</span><span class="compare">per pack</span><div class="small muted">'+(deal.status==='open'?'Lowest possible price '+money(best)+' · ':'')+esc(p.reference)+' '+money(p.retail)+'</div></div>'+
+    '<div><div class="row small"><strong>'+deal.units+' packs paid</strong><span>'+(!next?'Best tier reached':Math.max(0,target-deal.units)+' to '+(reached?'next tier':'minimum'))+'</span></div><div class="progress" role="progressbar" aria-label="Packs paid" aria-valuenow="'+Math.min(deal.units,target)+'" aria-valuemin="0" aria-valuemax="'+target+'"><span style="width:'+Math.min(100,deal.units/target*100)+'%"></span></div></div>'+
+    '<p class="small muted">Cutoff '+date(deal.cutoff)+'</p>'+
+    '<div class="row actions">'+(market.role==='resident'&&deal.status==='open'?'<button class="primary" data-action="open" data-id="'+deal.id+'">Join deal</button>':'')+
+    '<button class="secondary" data-action="share" data-id="'+deal.id+'">Share</button></div></article>';
+}
+function ordersPage(){
+  const admin=market.role==='admin';
+  const coordinator=market.role==='coordinator';
+  const supplier=market.role==='supplier';
+  const group=admin?'<h3>Society and supplier approvals</h3>'+[...market.societies.map(g=>({...g,kind:'society'})),...market.suppliers.map(g=>({...g,kind:'supplier'}))].map(g=>'<div class="row panel"><strong>'+esc(g.name)+'</strong>'+(g.approved?'<span class="tag">Approved</span>':'<button class="primary" data-action="approve" data-kind="'+g.kind+'" data-id="'+g.id+'">Approve</button>')+'</div>').join(''):'';
+  return '<div class="section-title"><div><h2>'+({'resident':'My orders','coordinator':'Coordinator dashboard','supplier':'Wholesale deliveries','admin':'Platform dashboard'}[market.role])+'</h2><p class="muted">'+esc(supplier?market.supplier:market.society||'Raashan pilot')+'</p></div></div>'+
+    group+(coordinator?createForm():'')+
+    (market.role==='resident'?(market.orders.map(orderCard).join('')||'<p class="empty">Your orders will appear here after you join a deal.</p>'):
+      (market.deals.map(workCard).join('')||'<p class="empty">No deals yet.</p>'))+
+    (admin?'<h3>Recent audit activity</h3><div class="panel">'+(market.audit.map(a=>'<div class="row"><span>'+esc(a.action)+' · '+esc(a.target)+'</span><span class="muted small">'+date(a.at)+'</span></div>').join('')||'No activity yet.')+'</div>':'');
+}
+function createForm(){
+  return '<section class="panel"><h3>Open a weekly deal</h3><form id="create" class="stack"><div class="fields"><label>Product<select name="product">'+market.products.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.pack)+'</option>').join('')+'</select></label><label>Cutoff (device local time)<input name="cutoff" type="datetime-local" required></label>'+
+    [1,2,3].map(i=>'<label>Tier '+i+' packs<input name="q'+i+'" type="number" min="1" max="100000" '+(i===1?'required':'')+'></label><label>Tier '+i+' price (₹)<input name="p'+i+'" type="number" min="0.01" max="100000" step="0.01" '+(i===1?'required':'')+'></label>').join('')+
+    '</div><div><button class="primary">Open deal</button></div></form></section>';
+}
+function orderCard(order){
+  const deal=getDeal(order.deal);
+  const p=product(deal.product);
+  const entries=market.ledger.filter(l=>l.order===order.id&&l.type==='refund');
+  return '<article class="panel"><div class="row"><h3>'+esc(p.name)+'</h3><span class="tag">'+label(order.status)+'</span></div>'+
+    '<p class="muted">'+order.quantity+' packs · '+(order.status==='pending'?'Due ':'Paid ')+money(order.total)+(deal.price?' · Locked at '+money(deal.price)+' / pack':'')+'</p>'+
+    (order.status==='pending'&&market.role==='resident'&&deal.status==='open'?'<button class="secondary" data-action="resume" data-id="'+order.id+'">Resume checkout</button>':'')+
+    entries.map(l=>'<p class="small">Refund '+money(l.amount)+' · '+esc(l.reason)+' · '+label(l.status)+'</p>').join('')+
+    (deal.status==='delivered'&&order.code?'<p>Show this code at pickup <span class="order-code">'+esc(order.code)+'</span></p>':'')+'</article>';
+}
+function workCard(deal){
+  const p=product(deal.product);
+  const orders=market.orders.filter(order=>order.deal===deal.id);
+  const isSupplier=market.role==='supplier';
+  const button=(action,text)=>'<button class="primary" data-action="'+action+'" data-id="'+deal.id+'">'+text+'</button>';
+  return '<section class="panel"><div class="row"><h3>'+esc(p.name)+' · '+esc(p.pack)+'</h3><span class="tag">'+label(deal.status)+'</span></div><p class="muted">'+deal.units+' paid packs · Cutoff '+date(deal.cutoff)+'</p>'+
+    (deal.price?'<p>'+deal.units+' packs for bulk fulfillment · '+money(deal.price)+' per pack</p>':'')+
+    (isSupplier&&deal.status==='locked'?button('supplierConfirm','Confirm bulk order'):'')+
+    (isSupplier&&deal.status==='supplier_confirmed'?button('deliver','Mark delivered'):'')+
+    (!isSupplier&&deal.status==='open'&&(config.demo||Date.now()>=deal.cutoff)?button('close',config.demo?'Simulate cutoff':'Close deal'):'')+
+    orders.map(order=>'<div class="subform"><strong>Order '+order.id.slice(0,8)+'</strong> · '+order.quantity+' packs · '+label(order.status)+' · '+money(order.total)+' · '+order.shortage+' affected'+
+    market.ledger.filter(l=>l.order===order.id&&l.type==='refund').map(l=>'<div class="small muted">Refund '+money(l.amount)+' · '+label(l.status)+'</div>').join('')+
+    (deal.status==='delivered'&&order.status==='confirmed'?'<form data-operation="pickup" data-deal="'+deal.id+'" data-order="'+order.id+'" class="fields"><label>Pickup code<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label><div><button class="secondary">Confirm pickup</button></div></form>':'')+
+    (['supplier_confirmed','delivered'].includes(deal.status)&&['confirmed','collected'].includes(order.status)&&order.shortage<order.quantity?'<form data-operation="shortage" data-deal="'+deal.id+'" data-order="'+order.id+'" class="fields"><label>Total affected packs<input name="missing" type="number" min="'+(order.shortage+1)+'" max="'+order.quantity+'" required></label><label>Reason<input name="reason" minlength="3" maxlength="120" required></label><div><button class="secondary">Record adjustment</button></div></form>':'')+
+    '</div>').join('')+'</section>';
+}
+function openDeal(id){
+  const deal=getDeal(id),p=product(deal.product);
+  content.innerHTML='<h2>'+esc(p.name)+'</h2><p class="muted">'+esc(p.pack)+' per pack · Cutoff '+date(deal.cutoff)+'</p><ul>'+deal.tiers.map(([q,price])=>'<li>'+q+' paid packs unlock '+money(price)+' per pack</li>').join('')+'</ul>'+
+    '<p class="small muted">Pay the first tier up front. The difference is refunded if a lower price unlocks. If the minimum is missed, you receive a full refund.</p>'+
+    '<form id="join" class="stack" data-id="'+id+'" data-request="'+crypto.randomUUID()+'"><label>Packs<input name="quantity" type="number" min="1" max="50" value="1" required></label><button class="primary">Pay '+money(deal.tiers[0][1])+ (config.demo?' in demo':'')+'</button></form>';
+  dialog.showModal();
+}
+async function openCheckout(options){
+  if(!window.Razorpay){
+    checkoutScript??=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='https://checkout.razorpay.com/v1/checkout.js';
+      script.onload=resolve;
+      script.onerror=()=>{checkoutScript=null;script.remove();reject(new Error('Checkout could not load. Retry from My orders.'));};
+      document.head.append(script);
+    });
+    await checkoutScript;
+  }
+  new window.Razorpay({...options,handler:()=>{message('Payment received by Razorpay. Waiting for confirmation.');void refresh(true);}}).open();
+}
+async function finishJoin(result){
+  if(dialog.open)dialog.close();
+  tab='orders';
+  await refresh(true);
+  if(result.checkout)await openCheckout(result.checkout);
+  else message('Order saved.');
+}
+async function refresh(force=false){
+  if(refreshing&&!force)return;
+  refreshing=true;
+  const activeRole=role,activeSession=session;
+  try{
+    const result=await api('view');
+    if(activeRole!==role||(!config.demo&&activeSession&&!session))return;
+    market=result;
+    if(force||(!dialog.open&&(tab==='deals'||!main.contains(document.activeElement))))render();
+  }catch(error){
+    if(!session&&!config.demo)render();
+    else if(force)main.innerHTML='<p class="empty">'+esc(error.message)+'</p>';
+  }finally{refreshing=false;}
+}
+
+document.addEventListener('change',event=>{
+  if(event.target.id!=='role')return;
+  role=event.target.value;sessionStorage.setItem('raashan-role',role);
+  market=null;tab='deals';main.textContent='Loading…';void refresh(true);
+});
+document.addEventListener('input',event=>{
+  if(event.target.name!=='quantity'||event.target.form?.id!=='join')return;
+  const deal=getDeal(event.target.form.dataset.id);
+  event.target.form.querySelector('button').textContent='Pay '+money((Number(event.target.value)||0)*deal.tiers[0][1])+(config.demo?' in demo':'');
+});
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('button');
+  if(!button||!config)return;
+  const {tab:next,category:filter,action,id,kind}=button.dataset;
+  if(next){tab=next;render();return;}
+  if(filter){category=filter;render();return;}
+  if(!action)return;
+  try{
+    if(action==='open')return openDeal(id);
+    if(action==='all'){selected=null;history.replaceState(null,'','/');return render();}
+    if(action==='logout'){
+      const token=session.access_token;
+      saveSession(null);market=null;render();
+      await fetch(config.url+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+token}});
+      return;
+    }
+    if(action==='share'){
+      const url=new URL('/',location.origin);url.searchParams.set('deal',id);
+      window.open('https://wa.me/?text='+encodeURIComponent('Join our society group buy on Raashan '+url.href),'_blank','noopener,noreferrer');
+      return;
+    }
+    button.disabled=true;
+    if(action==='resume'){
+      const order=market.orders.find(order=>order.id===id);
+      return await finishJoin(await api('join',{deal:order.deal,quantity:order.quantity,request:order.request}));
+    }
+    await api(action,action==='approve'?{id,kind}:{deal:id,preview:config.demo});
+    await refresh(true);
+    message('Updated successfully.');
+  }catch(error){message(error.message);}
+  finally{button.disabled=false;}
+});
+document.addEventListener('submit',async event=>{
+  const form=event.target;
+  if(form.method==='dialog'||(!form.id&&!form.dataset.operation))return;
+  event.preventDefault();
+  const button=form.querySelector('button');
+  const fields=Object.fromEntries(new FormData(form));
+  button.disabled=true;
+  try{
+    if(form.id==='sign-in'){
+      await auth('password',fields);
+      return await refresh(true);
+    }
+    if(form.id==='join'){
+      const result=await api('join',{deal:form.dataset.id,quantity:Number(fields.quantity),request:form.dataset.request});
+      return await finishJoin(result);
+    }
+    if(form.id==='create'){
+      const tiers=[];
+      for(let i=1;i<=3;i++){
+        const q=fields['q'+i],p=fields['p'+i];
+        if(Boolean(q)!==Boolean(p))throw new Error('Enter both the quantity and price for each tier.');
+        if(q)tiers.push([Number(q),Math.round(Number(p)*100)]);
+      }
+      await api('create',{product:fields.product,cutoff:new Date(fields.cutoff).getTime(),tiers});
+    }else{
+      await api(form.dataset.operation,{deal:form.dataset.deal,order:form.dataset.order,code:fields.code,missing:Number(fields.missing),reason:fields.reason});
+    }
+    await refresh(true);
+    message('Updated successfully.');
+  }catch(error){message(error.message);}
+  finally{button.disabled=false;}
+});
+try{
+  const response=await fetch('/api/config');
+  const values=await response.json();
+  if(!response.ok)throw new Error(values.error);
+  config=values;
+  try{session=JSON.parse(sessionStorage.getItem('raashan-session'));}catch{session=null;}
+  if(config.demo||session)await refresh(true);
+  else render();
+  setInterval(()=>{if(!document.hidden&&(config.demo||session))void refresh();},15000);
+  if('serviceWorker' in navigator)void navigator.serviceWorker.register('/sw.js').catch(console.warn);
+}catch(error){main.innerHTML='<p class="empty">'+esc(error.message||'Raashan could not load.')+'</p>';}

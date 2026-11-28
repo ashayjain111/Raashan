@@ -1,0 +1,1 @@
+{"framework":null,"outputDirectory":"public","buildCommand":"npm run build","crons":[{"path":"/api/cron","schedule":"0 14 * * *"}]}

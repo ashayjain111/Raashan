@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f7f8f3">
+<meta name="theme-color" content="#f4efff">
 <meta name="description" content="Buy pantry staples together with your housing society.">
 <title>Raashan | Society group buys</title>
 <link rel="icon" href="/icon.svg">
@@ -12,13 +12,14 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap top">
 <a class="brand" href="/"><img src="/icon.svg" alt="">raashan<span>.</span></a>
 <nav aria-label="Main navigation"><button type="button" data-tab="deals" class="nav selected">Deals</button><button type="button" data-tab="orders" class="nav">My orders</button></nav>
 <div id="account"></div>
 </div></header>
-<main class="wrap" id="main"><p class="empty">Loading Raashan…</p></main>
+<main class="wrap" id="main" tabindex="-1"><p class="empty" role="status">Loading Raashan…</p></main>
 <div id="notice" role="status" aria-live="polite"></div>
-<dialog id="dialog"><div id="dialog-content"></div><form method="dialog"><button type="submit" class="secondary">Close</button></form></dialog>
+<dialog id="dialog" aria-labelledby="deal-title"><div id="dialog-content"></div><form method="dialog"><button type="submit" class="secondary">Close</button></form></dialog>
 <footer><div class="wrap"><strong>raashan.</strong><span>One order. One society pickup.</span></div></footer>
 </body></html>

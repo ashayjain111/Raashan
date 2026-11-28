@@ -32,6 +32,13 @@ test('HTTP pilot covers duplicate joins, pricing, full refunds, fulfillment, sho
   }
   assert.equal((await fetch(base)).status,200);
   assert.equal((await fetch(base+'/manifest.webmanifest')).status,200);
+  const artwork=await fetch(base+'/pantry.jpg');
+  assert.equal(artwork.headers.get('content-type'),'image/jpeg');
+  assert.ok((await artwork.arrayBuffer()).byteLength>0);
+  const created=await call('coordinator','create',{
+    product:'p20',cutoff:Date.now()+3600000,tiers:[[2,15500],[5,14000]]
+  });
+  assert.ok((await call('resident','view')).deals.some(deal=>deal.id===created.id));
   const deal='weekly-p1',input={deal,quantity:2,request:randomUUID()};
   await call('supplier','join',input,403);
   const attempts=await Promise.all(Array.from({length:5},()=>call('resident','join',input)));
@@ -63,7 +70,7 @@ test('HTTP pilot covers duplicate joins, pricing, full refunds, fulfillment, sho
   result=await call('resident','view');
   assert.equal(result.orders.find(o=>o.id===first.id).status,'collected');
   assert.equal(result.ledger.filter(l=>l.order===first.id&&l.type==='refund').length,2);
-  assert.equal((await call('admin','view')).audit.length,6);
+  assert.equal((await call('admin','view')).audit.length,7);
 });
 
 test('captures are replay-safe and late captures generate a full refund',()=>{

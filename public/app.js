@@ -9,7 +9,7 @@ const money=value=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR
 const date=value=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(value)+' IST';
 const label=value=>value.replaceAll('_',' ');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let config,market,session,noticeTimer,refreshing=false;
+let config,market,renderedMarket,session,noticeTimer,refreshing=false,refreshVersion=0,authRefresh;
 let role=sessionStorage.getItem('raashan-role')||'resident',tab='deals',category='All';
 let selected=new URLSearchParams(location.search).get('deal');
 let checkoutScript;
@@ -39,7 +39,10 @@ async function api(action,input){
   if(config.demo)headers['X-Demo-Role']=role;
   else if(session){
     if(session.expires_at*1000<Date.now()+30000){
-      try{await auth('refresh_token',{refresh_token:session.refresh_token});}
+      try{
+        authRefresh??=auth('refresh_token',{refresh_token:session.refresh_token}).finally(()=>authRefresh=null);
+        await authRefresh;
+      }
       catch(error){saveSession(null);throw error;}
     }
     headers.Authorization='Bearer '+session.access_token;
@@ -51,32 +54,42 @@ async function api(action,input){
 }
 function renderAccount(){
   account.className='account';
-  account.innerHTML=config.demo
+  const markup=config.demo
     ? '<span>Demo role</span><select id="role" aria-label="Demo role">'+Object.entries(roleNames).map(([id,name])=>'<option value="'+id+'" '+(id===role?'selected':'')+'>'+name+'</option>').join('')+'</select>'
     : session?'<button class="secondary" data-action="logout">Sign out</button>':'';
+  if(account.dataset.markup!==markup){
+    account.innerHTML=markup;
+    account.dataset.markup=markup;
+  }
 }
 function render(){
   renderAccount();
   document.querySelectorAll('nav [data-tab]').forEach(button=>{
     button.classList.toggle('selected',button.dataset.tab===tab);
-    button.textContent=button.dataset.tab==='deals'?'Deals':market?.role==='resident'?'My orders':'Dashboard';
+    button.setAttribute('aria-pressed',String(button.dataset.tab===tab));
+    button.textContent=button.dataset.tab==='deals'?'Deals':(!market||market.role==='resident')?'My orders':'Dashboard';
   });
   if(!config.demo&&!session){
-    main.innerHTML='<section class="panel"><h2>Sign in to your society</h2><p class="muted">Use the account your society coordinator invited.</p><form id="sign-in" class="stack"><label>Email <input name="email" type="email" autocomplete="email" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label><div><button class="primary">Sign in</button></div></form></section>';
+    main.innerHTML=hero('Society group buying','#sign-in-section','Sign in to browse deals')+
+      '<section id="sign-in-section" class="panel section"><h2>Sign in to your society</h2><p class="muted">Use the account your society coordinator invited.</p><form id="sign-in" class="stack"><label>Email <input name="email" type="email" autocomplete="email" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label><div><button class="primary">Sign in</button></div></form></section>';
     return;
   }
   if(!market)return;
-  const banner=config.demo?'<p class="notice">Demo mode · Payments and refunds are simulated.</p>':'';
+  renderedMarket=market;
+  const banner=config.demo?'<p class="notice"><strong>Demo mode</strong><span>Payments and refunds are simulated.</span></p>':'';
   main.innerHTML=banner+(tab==='deals'?dealsPage():ordersPage());
+}
+function hero(society,href,cta){
+  return '<section class="hero"><div class="hero-copy"><div class="eyebrow">'+esc(society)+'</div><h1>Better prices.<br><em>Together.</em></h1><p>Pool your pantry orders with neighbours and collect your staples at one society pickup.</p><a class="primary" href="'+href+'">'+cta+'</a></div><div class="hero-art"><img src="/pantry.jpg" alt="" width="1000" height="667" fetchpriority="high"></div></section>';
 }
 function dealsPage(){
   const visible=market.deals.filter(deal=>(category==='All'||product(deal.product).category===category)&&(!selected||deal.id===selected));
-  const categories=['All',...new Set(market.products.map(p=>p.category))];
-  return '<section class="hero"><div><div class="eyebrow">'+esc(market.society||'Society group buying')+'</div><h1>Better prices.<br>Together.</h1><p>Pool your pantry orders with neighbours and collect your staples at one society pickup.</p></div><span class="hero-art" aria-hidden="true">🧺</span></section>'+
-    '<section class="section"><div class="section-title"><div><h2>Society deals</h2><p class="muted">More paid packs unlock lower prices.</p></div>'+
+  const categories=['All',...new Set(market.deals.map(d=>product(d.product).category))];
+  return hero(market.society||'Society group buying','#society-deals','Browse society deals')+
+    '<section class="section" id="society-deals"><div class="section-title"><div><h2>Society deals</h2><p class="muted">More paid packs unlock lower prices.</p></div>'+
     (selected?'<button class="secondary" data-action="all">Show all deals</button>':'')+'</div>'+
     '<div class="filters">'+categories.map(item=>'<button class="pill '+(item===category?'active':'')+'" data-category="'+item+'" aria-pressed="'+(item===category)+'">'+item+'</button>').join('')+'</div>'+
-    (visible.length?'<div class="grid">'+visible.map(dealCard).join('')+'</div>':'<p class="empty">No deals in this view.</p>')+'</section>';
+    (visible.length?'<div class="grid">'+visible.map(dealCard).join('')+'</div>':'<p class="empty">'+(selected?'This deal is unavailable for your society.':'No deals in this view.')+'</p>')+'</section>';
 }
 function dealCard(deal){
   const p=product(deal.product);
@@ -86,8 +99,8 @@ function dealCard(deal){
   const best=deal.tiers.at(-1)[1];
   const target=next?.[0]??deal.tiers.at(-1)[0];
   return '<article class="card"><div class="product-visual '+p.category+'" aria-hidden="true">'+icons[p.category]+'</div>'+
-    '<div><div class="row"><span class="tag">'+p.category+'</span><span class="small muted">'+label(deal.status)+'</span></div><h3>'+esc(p.name)+'</h3><p class="muted">'+esc(p.pack)+' pack</p></div>'+
-    '<div><span class="price">'+money(price)+'</span><span class="compare">per pack</span><div class="small muted">'+(deal.status==='open'?'Lowest possible price '+money(best)+' · ':'')+esc(p.reference)+' '+money(p.retail)+'</div></div>'+
+    '<div><div class="row"><span class="tag">'+p.category+'</span><span class="status" data-status="'+deal.status+'">'+label(deal.status)+'</span></div><h3>'+esc(p.name)+'</h3><p class="muted">'+esc(p.pack)+' pack</p></div>'+
+    '<div><span class="price">'+money(price)+'</span><span class="compare">'+(deal.status==='open'&&reached?'current tier / pack':'per pack')+'</span><div class="small muted">'+(deal.status==='open'?'Lowest possible price '+money(best)+' · ':'')+esc(p.reference)+' '+money(p.retail)+'</div></div>'+
     '<div><div class="row small"><strong>'+deal.units+' packs paid</strong><span>'+(!next?'Best tier reached':Math.max(0,target-deal.units)+' to '+(reached?'next tier':'minimum'))+'</span></div><div class="progress" role="progressbar" aria-label="Packs paid" aria-valuenow="'+Math.min(deal.units,target)+'" aria-valuemin="0" aria-valuemax="'+target+'"><span style="width:'+Math.min(100,deal.units/target*100)+'%"></span></div></div>'+
     '<p class="small muted">Cutoff '+date(deal.cutoff)+'</p>'+
     '<div class="row actions">'+(market.role==='resident'&&deal.status==='open'?'<button class="primary" data-action="open" data-id="'+deal.id+'">Join deal</button>':'')+
@@ -137,9 +150,9 @@ function workCard(deal){
 }
 function openDeal(id){
   const deal=getDeal(id),p=product(deal.product);
-  content.innerHTML='<h2>'+esc(p.name)+'</h2><p class="muted">'+esc(p.pack)+' per pack · Cutoff '+date(deal.cutoff)+'</p><ul>'+deal.tiers.map(([q,price])=>'<li>'+q+' paid packs unlock '+money(price)+' per pack</li>').join('')+'</ul>'+
+  content.innerHTML='<h2 id="deal-title">'+esc(p.name)+'</h2><p class="muted">'+esc(p.pack)+' per pack · Cutoff '+date(deal.cutoff)+'</p><ul class="tier-list">'+deal.tiers.map(([q,price])=>'<li><span>'+q+' paid packs</span><strong>'+money(price)+' / pack</strong></li>').join('')+'</ul>'+
     '<p class="small muted">Pay the first tier up front. The difference is refunded if a lower price unlocks. If the minimum is missed, you receive a full refund.</p>'+
-    '<form id="join" class="stack" data-id="'+id+'" data-request="'+crypto.randomUUID()+'"><label>Packs<input name="quantity" type="number" min="1" max="50" value="1" required></label><button class="primary">Pay '+money(deal.tiers[0][1])+ (config.demo?' in demo':'')+'</button></form>';
+    '<form id="join" class="stack" data-id="'+id+'" data-request="'+crypto.randomUUID()+'"><label>Packs<input name="quantity" type="number" min="1" max="50" value="1" required></label><p class="form-error" role="alert" hidden></p><button class="primary">Pay '+money(deal.tiers[0][1])+ (config.demo?' in demo':'')+'</button></form>';
   dialog.showModal();
 }
 async function openCheckout(options){
@@ -164,17 +177,23 @@ async function finishJoin(result){
 }
 async function refresh(force=false){
   if(refreshing&&!force)return;
+  const version=++refreshVersion;
   refreshing=true;
   const activeRole=role,activeSession=session;
   try{
     const result=await api('view');
-    if(activeRole!==role||(!config.demo&&activeSession&&!session))return;
+    if(version!==refreshVersion||activeRole!==role||(!config.demo&&activeSession&&!session))return;
+    const changed=JSON.stringify(renderedMarket)!==JSON.stringify(result);
     market=result;
-    if(force||(!dialog.open&&(tab==='deals'||!main.contains(document.activeElement))))render();
+    if(force||(changed&&!dialog.open&&!main.contains(document.activeElement)))render();
   }catch(error){
+    if(version!==refreshVersion)return;
     if(!session&&!config.demo)render();
-    else if(force)main.innerHTML='<p class="empty">'+esc(error.message)+'</p>';
-  }finally{refreshing=false;}
+    else if(force){
+      renderAccount();
+      main.innerHTML='<div class="empty"><p>'+esc(error.message)+'</p><button class="secondary" data-action="retry">Retry</button></div>';
+    }
+  }finally{if(version===refreshVersion)refreshing=false;}
 }
 
 document.addEventListener('change',event=>{
@@ -196,7 +215,8 @@ document.addEventListener('click',async event=>{
   if(!action)return;
   try{
     if(action==='open')return openDeal(id);
-    if(action==='all'){selected=null;history.replaceState(null,'','/');return render();}
+    if(action==='all'){selected=null;category='All';history.replaceState(null,'','/');return render();}
+    if(action==='retry')return await refresh(true);
     if(action==='logout'){
       const token=session.access_token;
       saveSession(null);market=null;render();
@@ -225,6 +245,8 @@ document.addEventListener('submit',async event=>{
   event.preventDefault();
   const button=form.querySelector('button');
   const fields=Object.fromEntries(new FormData(form));
+  const formError=form.querySelector('.form-error');
+  if(formError)formError.hidden=true;
   button.disabled=true;
   try{
     if(form.id==='sign-in'){
@@ -248,7 +270,12 @@ document.addEventListener('submit',async event=>{
     }
     await refresh(true);
     message('Updated successfully.');
-  }catch(error){message(error.message);}
+  }catch(error){
+    if(formError&&dialog.open){
+      formError.textContent=error.message;
+      formError.hidden=false;
+    }else message(error.message);
+  }
   finally{button.disabled=false;}
 });
 try{

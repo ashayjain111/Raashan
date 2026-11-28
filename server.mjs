@@ -7,6 +7,7 @@ const assets={
   '/app.js':['app.js','text/javascript; charset=utf-8'],
   '/style.css':['style.css','text/css; charset=utf-8'],
   '/icon.svg':['icon.svg','image/svg+xml'],
+  '/pantry.jpg':['pantry.jpg','image/jpeg'],
   '/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],
   '/sw.js':['sw.js','text/javascript; charset=utf-8']
 };

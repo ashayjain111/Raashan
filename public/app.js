@@ -3,7 +3,6 @@ const account=document.querySelector('#account');
 const dialog=document.querySelector('#dialog');
 const content=document.querySelector('#dialog-content');
 const notice=document.querySelector('#notice');
-const icons={Flour:'🌾',Rice:'🍚',Pulses:'🫘',Oil:'🫗',Pantry:'🧂'};
 const roleNames={resident:'Resident',coordinator:'Coordinator',supplier:'Wholesaler',admin:'Platform admin'};
 const money=value=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:value%100?2:0}).format(value/100);
 const date=value=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(value)+' IST';
@@ -12,7 +11,7 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;
 let config,market,renderedMarket,session,noticeTimer,refreshing=false,refreshVersion=0,authRefresh;
 let role=sessionStorage.getItem('raashan-role')||'resident',tab='deals',category='All';
 let selected=new URLSearchParams(location.search).get('deal');
-let checkoutScript;
+let checkoutScript, search='';
 const product=id=>market.products.find(p=>p.id===id);
 const getDeal=id=>market.deals.find(d=>d.id===id);
 
@@ -80,16 +79,38 @@ function render(){
   main.innerHTML=banner+(tab==='deals'?dealsPage():ordersPage());
 }
 function hero(society,href,cta){
-  return '<section class="hero"><div class="hero-copy"><div class="eyebrow">'+esc(society)+'</div><h1>Better prices.<br><em>Together.</em></h1><p>Pool your pantry orders with neighbours and collect your staples at one society pickup.</p><a class="primary" href="'+href+'">'+cta+'</a></div><div class="hero-art"><img src="/pantry.jpg" alt="" width="1000" height="667" fetchpriority="high"></div></section>';
+  return '<section class="hero"><div class="hero-copy"><p class="eyebrow"><span></span>'+esc(society)+'</p><h1><span>Better prices.</span><em>Together.</em></h1><p>Pool pantry orders with your neighbours, unlock wholesale prices, and collect everything at one society pickup.</p><a class="primary hero-cta" href="'+href+'">'+cta+' <span aria-hidden="true">↗</span></a></div>'+
+    '<div class="hero-art"><img src="/pantry.jpg" alt="" width="1000" height="667" fetchpriority="high">'+
+    '<div class="pantry-stage" aria-hidden="true"><div class="pantry-orbit"></div><div class="pantry-model">'+
+    carton('Atta','Flour')+carton('Rice','Rice')+carton('Dal','Pulses')+'</div></div>'+
+    '<button type="button" class="rotate-scene" data-action="rotate"><span aria-hidden="true">⟳</span> Rotate display</button></div></section>'+
+    '<div class="buying-steps" aria-label="How group buying works"><div><strong>Join a deal</strong><span>Choose your staples and pack size</span></div><div><strong>Unlock a lower tier</strong><span>Paid packs move the group price down</span></div><div><strong>Pick up together</strong><span>Collect at your housing society</span></div></div>';
+}
+function carton(name,kind){
+  return '<span class="carton carton-'+kind+'"><span class="carton-front"><small>raashan.</small><strong>'+esc(name)+'</strong><i></i></span><span class="carton-back">raashan.</span><span class="carton-side"></span><span class="carton-side carton-left"></span><span class="carton-top"></span><span class="carton-top carton-bottom"></span></span>';
+}
+function filteredDeals(){
+  const query=search.trim().toLowerCase();
+  return market.deals.filter(deal=>{
+    const item=product(deal.product);
+    return (category==='All'||item.category===category)&&(!selected||deal.id===selected)&&
+      (item.name+' '+item.category+' '+item.pack).toLowerCase().includes(query);
+  });
+}
+function dealResults(visible){
+  return visible.length?'<div class="grid">'+visible.map(dealCard).join('')+'</div>':
+    '<p class="empty">'+(selected&&!search?'This deal is unavailable for your society.':'No deals match these filters.')+'</p>';
 }
 function dealsPage(){
-  const visible=market.deals.filter(deal=>(category==='All'||product(deal.product).category===category)&&(!selected||deal.id===selected));
+  const visible=filteredDeals();
   const categories=['All',...new Set(market.deals.map(d=>product(d.product).category))];
   return hero(market.society||'Society group buying','#society-deals','Browse society deals')+
     '<section class="section" id="society-deals"><div class="section-title"><div><h2>Society deals</h2><p class="muted">More paid packs unlock lower prices.</p></div>'+
     (selected?'<button class="secondary" data-action="all">Show all deals</button>':'')+'</div>'+
-    '<div class="filters">'+categories.map(item=>'<button class="pill '+(item===category?'active':'')+'" data-category="'+item+'" aria-pressed="'+(item===category)+'">'+item+'</button>').join('')+'</div>'+
-    (visible.length?'<div class="grid">'+visible.map(dealCard).join('')+'</div>':'<p class="empty">'+(selected?'This deal is unavailable for your society.':'No deals in this view.')+'</p>')+'</section>';
+    '<div class="deal-toolbar"><div class="filters" aria-label="Deal categories">'+categories.map(item=>'<button class="pill '+(item===category?'active':'')+'" data-category="'+esc(item)+'" aria-pressed="'+(item===category)+'">'+esc(item)+'</button>').join('')+'</div>'+
+    '<label class="deal-search"><span>Search deals</span><input id="deal-search" type="search" value="'+esc(search)+'" placeholder="Search pantry staples"></label></div>'+
+    '<p class="result-count small muted" id="result-count" role="status">'+visible.length+' '+(visible.length===1?'deal':'deals')+'</p>'+
+    '<div id="deal-results">'+dealResults(visible)+'</div></section>';
 }
 function dealCard(deal){
   const p=product(deal.product);
@@ -98,7 +119,7 @@ function dealCard(deal){
   const price=deal.price??reached?.[1]??deal.tiers[0][1];
   const best=deal.tiers.at(-1)[1];
   const target=next?.[0]??deal.tiers.at(-1)[0];
-  return '<article class="card"><div class="product-visual '+p.category+'" aria-hidden="true">'+icons[p.category]+'</div>'+
+  return '<article class="card"><div class="product-visual '+esc(p.category)+'" aria-hidden="true">'+carton(p.name,p.category)+'</div>'+
     '<div><div class="row"><span class="tag">'+p.category+'</span><span class="status" data-status="'+deal.status+'">'+label(deal.status)+'</span></div><h3>'+esc(p.name)+'</h3><p class="muted">'+esc(p.pack)+' pack</p></div>'+
     '<div><span class="price">'+money(price)+'</span><span class="compare">'+(deal.status==='open'&&reached?'current tier / pack':'per pack')+'</span><div class="small muted">'+(deal.status==='open'?'Lowest possible price '+money(best)+' · ':'')+esc(p.reference)+' '+money(p.retail)+'</div>'+ (deal.status==='open'&&next ? '<p class="tier-preview">At '+next[0]+' paid packs, the price per pack becomes <strong>'+money(next[1])+'</strong>.</p>' : '')+'</div>'+
     '<div><div class="row small"><strong>'+deal.units+' packs paid</strong><span>'+(!next?'Best tier reached':Math.max(0,target-deal.units)+' to '+(reached?'next tier':'minimum'))+'</span></div><div class="progress" role="progressbar" aria-label="Packs paid" aria-valuenow="'+Math.min(deal.units,target)+'" aria-valuemin="0" aria-valuemax="'+target+'"><span style="width:'+Math.min(100,deal.units/target*100)+'%"></span></div></div>'+
@@ -196,12 +217,66 @@ async function refresh(force=false){
   }finally{if(version===refreshVersion)refreshing=false;}
 }
 
+function updateDealResults(){
+  const visible=filteredDeals();
+  document.querySelector('#deal-results').innerHTML=dealResults(visible);
+  document.querySelector('#result-count').textContent=visible.length+' '+(visible.length===1?'deal':'deals');
+}
+const allowMotion=matchMedia('(prefers-reduced-motion: no-preference)');
+let sceneDrag;
+function rotateStage(stage,angle){
+  stage.dataset.angle=angle;
+  stage.style.setProperty('--turn',angle+'deg');
+}
+document.addEventListener('pointerdown',event=>{
+  const scene=event.target.closest('.hero-art');
+  if(!scene||event.target.closest('button')||event.button!==0||!event.isPrimary)return;
+  const stage=scene.querySelector('.pantry-stage');
+  sceneDrag={id:event.pointerId,start:event.clientX,scene,stage,angle:Number(stage.dataset.angle)||0};
+  scene.setPointerCapture(event.pointerId);
+  scene.classList.add('is-dragging');
+});
+document.addEventListener('pointermove',event=>{
+  if(sceneDrag?.id===event.pointerId){
+    const offset=event.clientX-sceneDrag.start;
+    if(Math.abs(offset)>4||sceneDrag.moved){
+      sceneDrag.moved=true;
+      rotateStage(sceneDrag.stage,sceneDrag.angle+offset*.9);
+    }
+    return;
+  }
+  if(!allowMotion.matches||event.pointerType!=='mouse')return;
+  const scene=event.target.closest('.hero-art');
+  if(!scene)return;
+  const bounds=scene.getBoundingClientRect();
+  scene.style.setProperty('--look-x',((event.clientX-bounds.left)/bounds.width-.5)*20+'deg');
+  scene.style.setProperty('--look-y',((event.clientY-bounds.top)/bounds.height-.5)*-15+'deg');
+});
+document.addEventListener('pointerout',event=>{
+  const scene=event.target.closest?.('.hero-art');
+  if(!scene||scene.contains(event.relatedTarget))return;
+  scene.style.removeProperty('--look-x');
+  scene.style.removeProperty('--look-y');
+});
+function finishSceneDrag(event){
+  if(sceneDrag?.id!==event.pointerId)return;
+  if(event.type==='pointercancel')rotateStage(sceneDrag.stage,sceneDrag.angle);
+  sceneDrag.scene.classList.remove('is-dragging');
+  sceneDrag=null;
+}
+document.addEventListener('pointerup',finishSceneDrag);
+document.addEventListener('pointercancel',finishSceneDrag);
 document.addEventListener('change',event=>{
   if(event.target.id!=='role')return;
   role=event.target.value;sessionStorage.setItem('raashan-role',role);
-  market=null;tab='deals';main.textContent='Loading…';void refresh(true);
+  market=null;tab='deals';search='';category='All';main.textContent='Loading…';void refresh(true);
 });
 document.addEventListener('input',event=>{
+  if(event.target.id==='deal-search'){
+    search=event.target.value;
+    updateDealResults();
+    return;
+  }
   if(event.target.name!=='quantity'||event.target.form?.id!=='join')return;
   const deal=getDeal(event.target.form.dataset.id);
   event.target.form.querySelector('button').textContent='Pay '+money((Number(event.target.value)||0)*deal.tiers[0][1])+(config.demo?' in demo':'');
@@ -211,11 +286,25 @@ document.addEventListener('click',async event=>{
   if(!button||!config)return;
   const {tab:next,category:filter,action,id,kind}=button.dataset;
   if(next){tab=next;render();return;}
-  if(filter){category=filter;render();return;}
+  if(filter){
+    category=filter;
+    main.querySelectorAll('[data-category]').forEach(pill=>{
+      const active=pill.dataset.category===category;
+      pill.classList.toggle('active',active);
+      pill.setAttribute('aria-pressed',String(active));
+    });
+    updateDealResults();
+    return;
+  }
   if(!action)return;
   try{
+    if(action==='rotate'){
+      const stage=button.closest('.hero-art').querySelector('.pantry-stage');
+      rotateStage(stage,(Number(stage.dataset.angle)||0)+90);
+      return;
+    }
     if(action==='open')return openDeal(id);
-    if(action==='all'){selected=null;category='All';history.replaceState(null,'','/');return render();}
+    if(action==='all'){selected=null;category='All';search='';history.replaceState(null,'','/');return render();}
     if(action==='retry')return await refresh(true);
     if(action==='logout'){
       const token=session.access_token;

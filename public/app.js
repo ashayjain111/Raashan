@@ -11,7 +11,7 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;
 let config,market,renderedMarket,session,noticeTimer,refreshing=false,refreshVersion=0,authRefresh;
 let role=sessionStorage.getItem('raashan-role')||'resident',tab='deals',category='All';
 let selected=new URLSearchParams(location.search).get('deal');
-let checkoutScript, search='';
+let checkoutScript, search='', pantryIntroduced=false;
 const product=id=>market.products.find(p=>p.id===id);
 const getDeal=id=>market.deals.find(d=>d.id===id);
 
@@ -79,11 +79,13 @@ function render(){
   main.innerHTML=banner+(tab==='deals'?dealsPage():ordersPage());
 }
 function hero(society,href,cta){
+  const entrance=pantryIntroduced?'':' pantry-entrance';
+  pantryIntroduced=true;
   return '<section class="hero"><div class="hero-copy"><p class="eyebrow"><span></span>'+esc(society)+'</p><h1><span>Better prices.</span><em>Together.</em></h1><p>Pool pantry orders with your neighbours, unlock wholesale prices, and collect everything at one society pickup.</p><a class="primary hero-cta" href="'+href+'">'+cta+' <span aria-hidden="true">↗</span></a></div>'+
-    '<div class="hero-art"><img src="/pantry.jpg" alt="" width="1000" height="667" fetchpriority="high">'+
+    '<div class="hero-art'+entrance+'"><img src="/pantry.jpg" alt="" width="1000" height="667" fetchpriority="high">'+
     '<div class="pantry-stage" aria-hidden="true"><div class="pantry-orbit"></div><div class="pantry-model">'+
     carton('Atta','Flour')+carton('Rice','Rice')+carton('Dal','Pulses')+'</div></div>'+
-    '<button type="button" class="rotate-scene" data-action="rotate"><span aria-hidden="true">⟳</span> Rotate display</button></div></section>'+
+    '</div></section>'+
     '<div class="buying-steps" aria-label="How group buying works"><div><strong>Join a deal</strong><span>Choose your staples and pack size</span></div><div><strong>Unlock a lower tier</strong><span>Paid packs move the group price down</span></div><div><strong>Pick up together</strong><span>Collect at your housing society</span></div></div>';
 }
 function carton(name,kind){
@@ -298,11 +300,6 @@ document.addEventListener('click',async event=>{
   }
   if(!action)return;
   try{
-    if(action==='rotate'){
-      const stage=button.closest('.hero-art').querySelector('.pantry-stage');
-      rotateStage(stage,(Number(stage.dataset.angle)||0)+90);
-      return;
-    }
     if(action==='open')return openDeal(id);
     if(action==='all'){selected=null;category='All';search='';history.replaceState(null,'','/');return render();}
     if(action==='retry')return await refresh(true);

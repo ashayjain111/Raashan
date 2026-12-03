@@ -1,4 +1,4 @@
-const cacheName='raashan-shell-v3';
+const cacheName='raashan-shell-v4';
 const shell=['/','/style.css','/app.js','/icon.svg','/pantry.jpg'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(shell))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('raashan-shell-')&&key!==cacheName).map(key=>caches.delete(key))))));

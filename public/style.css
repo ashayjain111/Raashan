@@ -135,7 +135,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 .notice,.tier-preview { background: #cea2ef14; border: 1px solid var(--line); border-radius: 11px; padding: 8px 12px; color: #eadcf4; font-size: .83rem; }
 .notice { display: flex; flex-wrap: wrap; gap: 4px 9px; margin: 0 0 14px; }
 .tier-preview { margin: .55rem 0 0; }
-#sign-in { max-width: 430px; margin-top: 15px; }
+.google-sign-in { margin: 18px 0 5px; }
 @media (prefers-reduced-motion: no-preference) {
   .hero-copy > *, .pantry-stage, dialog[open], .grid { animation: reveal .55s cubic-bezier(.2,.65,.2,1) both; }
   .hero-copy h1 { animation-delay: .06s; }

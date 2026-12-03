@@ -30,8 +30,45 @@ async function auth(grant,payload){
     method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},body:JSON.stringify(payload)
   });
   const data=await response.json();
-  if(!response.ok)throw new Error('Sign-in failed. Check your credentials and invitation.');
-  saveSession(data);
+  if(!response.ok)throw new Error('Google sign-in could not finish. Please try again.');
+  return {access_token:data.access_token,refresh_token:data.refresh_token,
+    expires_at:data.expires_at??Math.floor(Date.now()/1000)+data.expires_in};
+}
+const verifierKey='raashan-google-verifier';
+const hex=bytes=>Array.from(bytes,value=>value.toString(16).padStart(2,'0')).join('');
+async function startGoogle(){
+  const verifier=hex(crypto.getRandomValues(new Uint8Array(32)));
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
+  const challenge=btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  sessionStorage.setItem(verifierKey,JSON.stringify({verifier,deal:selected}));
+  const callback=new URL('/',location.origin);
+  callback.searchParams.set('auth','google');
+  const target=new URL(config.url+'/auth/v1/authorize');
+  target.search=new URLSearchParams({provider:'google',redirect_to:callback.href,
+    code_challenge:challenge,code_challenge_method:'s256',prompt:'select_account'});
+  location.assign(target);
+}
+async function finishGoogle(){
+  const callback=new URL(location.href);
+  if(callback.searchParams.get('auth')!=='google')return;
+  const code=callback.searchParams.get('code');
+  const saved=sessionStorage.getItem(verifierKey);
+  sessionStorage.removeItem(verifierKey);
+  let pending;
+  try{pending=JSON.parse(saved);}catch{}
+  for(const field of ['auth','code','error','error_code','error_description'])callback.searchParams.delete(field);
+  if(typeof pending?.deal==='string'){
+    selected=pending.deal;
+    callback.searchParams.set('deal',selected);
+  }
+  history.replaceState(null,'',callback.pathname+callback.search);
+  saveSession(null);
+  if(!code||!pending?.verifier)throw new Error('Google sign-in was cancelled or unavailable. Choose a verified Gmail account and try again.');
+  const candidate=await auth('pkce',{auth_code:code,code_verifier:pending.verifier});
+  const response=await fetch('/api/session',{headers:{Authorization:'Bearer '+candidate.access_token},cache:'no-store'});
+  const verified=await response.json();
+  if(!response.ok)throw new Error(verified.error||'Could not verify your Gmail account.');
+  saveSession(candidate);
 }
 async function api(action,input){
   const headers={'Content-Type':'application/json'};
@@ -39,7 +76,7 @@ async function api(action,input){
   else if(session){
     if(session.expires_at*1000<Date.now()+30000){
       try{
-        authRefresh??=auth('refresh_token',{refresh_token:session.refresh_token}).finally(()=>authRefresh=null);
+        authRefresh??=auth('refresh_token',{refresh_token:session.refresh_token}).then(saveSession).finally(()=>authRefresh=null);
         await authRefresh;
       }
       catch(error){saveSession(null);throw error;}
@@ -70,7 +107,7 @@ function render(){
   });
   if(!config.demo&&!session){
     main.innerHTML=hero('Society group buying','#sign-in-section','Sign in to browse deals')+
-      '<section id="sign-in-section" class="panel section"><h2>Sign in to your society</h2><p class="muted">Use the account your society coordinator invited.</p><form id="sign-in" class="stack"><label>Email <input name="email" type="email" autocomplete="email" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label><div><button class="primary">Sign in</button></div></form></section>';
+      '<section id="sign-in-section" class="panel section"><h2>Sign in or create an account</h2><p class="muted">Use a verified @gmail.com account. Google verifies your email, and your society invitation unlocks deals.</p><div class="google-sign-in"><button class="primary" type="button" data-action="google">Continue with Google</button></div></section>';
     return;
   }
   if(!market)return;
@@ -300,6 +337,7 @@ document.addEventListener('click',async event=>{
   }
   if(!action)return;
   try{
+    if(action==='google')return await startGoogle();
     if(action==='open')return openDeal(id);
     if(action==='all'){selected=null;category='All';search='';history.replaceState(null,'','/');return render();}
     if(action==='retry')return await refresh(true);
@@ -335,10 +373,6 @@ document.addEventListener('submit',async event=>{
   if(formError)formError.hidden=true;
   button.disabled=true;
   try{
-    if(form.id==='sign-in'){
-      await auth('password',fields);
-      return await refresh(true);
-    }
     if(form.id==='join'){
       const result=await api('join',{deal:form.dataset.id,quantity:Number(fields.quantity),request:form.dataset.request});
       return await finishJoin(result);
@@ -370,6 +404,9 @@ try{
   if(!response.ok)throw new Error(values.error);
   config=values;
   try{session=JSON.parse(sessionStorage.getItem('raashan-session'));}catch{session=null;}
+  if(!config.demo){
+    try{await finishGoogle();}catch(error){message(error.message);}
+  }
   if(config.demo||session)await refresh(true);
   else render();
   setInterval(()=>{if(!document.hidden&&(config.demo||session))void refresh();},15000);

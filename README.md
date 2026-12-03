@@ -40,7 +40,7 @@ Payments use integer paise. Checkout charges the first tier, and only verified c
 ## Configure a hosted test pilot
 
 1. Apply the SQL migration under supabase/migrations to an isolated project. Run supabase/tests/rls.sql as the database owner.
-2. Disable public signup in Supabase Auth. Create one confirmed email/password account for each role in the Supabase dashboard. Run the following command with the four corresponding addresses, then execute the printed SQL in the project SQL Editor. It refuses to overwrite an initialized market. The admin signs in and approves the society and supplier.
+2. Set up [verified Gmail authentication](AUTHENTICATION.md). Have one user per role sign in with Google to create their Supabase accounts. Run the following command with the four corresponding addresses, then execute the printed SQL in the project SQL Editor. It refuses to overwrite an initialized market. The admin signs in and approves the society and supplier.
    ```sh
    node scripts/bootstrap.mjs resident@example.com coordinator@example.com supplier@example.com admin@example.com
    ```

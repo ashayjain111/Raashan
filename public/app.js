@@ -30,25 +30,45 @@ async function auth(grant,payload){
     method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},body:JSON.stringify(payload)
   });
   const data=await response.json();
-  if(!response.ok)throw new Error('Google sign-in could not finish. Please try again.');
+  if(!response.ok)throw new Error(grant==='password'?'Check your username, password, and Gmail verification.':'Sign-in could not finish. Please try again.');
   return {access_token:data.access_token,refresh_token:data.refresh_token,
     expires_at:data.expires_at??Math.floor(Date.now()/1000)+data.expires_in};
 }
 const verifierKey='raashan-google-verifier';
 const hex=bytes=>Array.from(bytes,value=>value.toString(16).padStart(2,'0')).join('');
-async function startGoogle(){
+async function beginVerification(kind){
   const verifier=hex(crypto.getRandomValues(new Uint8Array(32)));
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
   const challenge=btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-  sessionStorage.setItem(verifierKey,JSON.stringify({verifier,deal:selected}));
+  sessionStorage.setItem(verifierKey,JSON.stringify({verifier,deal:selected,kind}));
   const callback=new URL('/',location.origin);
   callback.searchParams.set('auth','google');
+  return {callback,challenge};
+}
+async function startGoogle(){
+  const {callback,challenge}=await beginVerification('google');
   const target=new URL(config.url+'/auth/v1/authorize');
   target.search=new URLSearchParams({provider:'google',redirect_to:callback.href,
     code_challenge:challenge,code_challenge_method:'s256',prompt:'select_account'});
   location.assign(target);
 }
-async function finishGoogle(){
+async function registerWithPassword(fields){
+  const email=fields.email.trim().toLowerCase();
+  if(!/^[-a-z0-9._+]+@gmail\.com$/.test(email))throw new Error('Enter a valid @gmail.com address.');
+  const {callback,challenge}=await beginVerification('email');
+  const target=new URL(config.url+'/auth/v1/signup');
+  target.searchParams.set('redirect_to',callback.href);
+  const response=await fetch(target,{
+    method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},
+    body:JSON.stringify({email,password:fields.password,code_challenge:challenge,code_challenge_method:'s256'})
+  });
+  if(!response.ok){
+    sessionStorage.removeItem(verifierKey);
+    const details=await response.json().catch(()=>({}));
+    if(details.code!=='user_already_exists')throw new Error('Could not send a confirmation email. Check your details and try again later.');
+  }
+}
+async function finishVerification(){
   const callback=new URL(location.href);
   if(callback.searchParams.get('auth')!=='google')return;
   const code=callback.searchParams.get('code');
@@ -63,8 +83,15 @@ async function finishGoogle(){
   }
   history.replaceState(null,'',callback.pathname+callback.search);
   saveSession(null);
-  if(!code||!pending?.verifier)throw new Error('Google sign-in was cancelled or unavailable. Choose a verified Gmail account and try again.');
+  if(!code||!pending?.verifier)throw new Error('Sign-in could not finish in this browser. If you confirmed your Gmail, sign in with your username and password.');
   const candidate=await auth('pkce',{auth_code:code,code_verifier:pending.verifier});
+  if(pending.kind==='email'){
+    message('Gmail confirmed. You can now sign in with your username and password.');
+    return;
+  }
+  await acceptSession(candidate);
+}
+async function acceptSession(candidate){
   const response=await fetch('/api/session',{headers:{Authorization:'Bearer '+candidate.access_token},cache:'no-store'});
   const verified=await response.json();
   if(!response.ok)throw new Error(verified.error||'Could not verify your Gmail account.');
@@ -107,7 +134,9 @@ function render(){
   });
   if(!config.demo&&!session){
     main.innerHTML=hero('Society group buying','#sign-in-section','Sign in to browse deals')+
-      '<section id="sign-in-section" class="panel section"><h2>Sign in or create an account</h2><p class="muted">Use a verified @gmail.com account. Google verifies your email, and your society invitation unlocks deals.</p><div class="google-sign-in"><button class="primary" type="button" data-action="google">Continue with Google</button></div></section>';
+      '<section id="sign-in-section" class="panel section"><h2>Sign in or create an account</h2><p class="muted">Use a verified @gmail.com address. A society invitation unlocks deals.</p><div class="google-sign-in"><button class="secondary" type="button" data-action="google">Continue with Google</button></div>'+
+      '<div class="auth-forms"><form id="password-sign-in" class="stack"><h3>Sign in</h3><label>Username<input name="username" autocomplete="username" required maxlength="64" placeholder="The part before @gmail.com"></label><label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label><p class="form-error" role="alert" hidden></p><div><button class="primary">Sign in</button></div></form>'+
+      '<form id="password-sign-up" class="stack"><h3>Create an account</h3><label>Gmail address<input type="email" name="email" autocomplete="email" placeholder="you@gmail.com" required maxlength="74"></label><p class="small muted">Your username is the part before @gmail.com.</p><label>Password<input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label><p class="small form-status" role="status"></p><p class="form-error" role="alert" hidden></p><div><button class="primary">Send verification email</button></div></form></div></section>';
     return;
   }
   if(!market)return;
@@ -373,6 +402,18 @@ document.addEventListener('submit',async event=>{
   if(formError)formError.hidden=true;
   button.disabled=true;
   try{
+    if(form.id==='password-sign-up'){
+      await registerWithPassword(fields);
+      form.reset();
+      form.querySelector('.form-status').textContent='Check Gmail for a verification link. If you already have an account, use the original sign-in method.';
+      return;
+    }
+    if(form.id==='password-sign-in'){
+      const username=fields.username.trim().toLowerCase();
+      if(!/^[-a-z0-9._+]+$/.test(username))throw new Error('Enter the username before @gmail.com.');
+      await acceptSession(await auth('password',{email:username+'@gmail.com',password:fields.password}));
+      return await refresh(true);
+    }
     if(form.id==='join'){
       const result=await api('join',{deal:form.dataset.id,quantity:Number(fields.quantity),request:form.dataset.request});
       return await finishJoin(result);
@@ -391,7 +432,7 @@ document.addEventListener('submit',async event=>{
     await refresh(true);
     message('Updated successfully.');
   }catch(error){
-    if(formError&&dialog.open){
+    if(formError&&(dialog.open||form.id.startsWith('password-'))){
       formError.textContent=error.message;
       formError.hidden=false;
     }else message(error.message);
@@ -405,7 +446,7 @@ try{
   config=values;
   try{session=JSON.parse(sessionStorage.getItem('raashan-session'));}catch{session=null;}
   if(!config.demo){
-    try{await finishGoogle();}catch(error){message(error.message);}
+    try{await finishVerification();}catch(error){message(error.message);}
   }
   if(config.demo||session)await refresh(true);
   else render();

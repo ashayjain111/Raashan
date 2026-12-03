@@ -1,13 +1,13 @@
-# Gmail sign-in
+# Gmail authentication
 
-New and returning users choose **Continue with Google**. Google verifies ownership of the mailbox. Raashan accepts an exact @gmail.com address with a verified, matching Google identity and an OAuth session. Society memberships and roles remain attached to the Supabase user ID.
+Raashan supports Google sign-in and password signup with a verified Gmail address. The password username is the exact part before @gmail.com. Existing Google users can continue using Google. Society memberships and roles remain attached to the Supabase user ID.
 
 ## Production setup
 
-1. Configure the Google web OAuth client. Use the Supabase Google provider's callback as its authorized redirect URI.
-2. Under Supabase Authentication, enable Google and enter the OAuth client credentials there. Enable new signups, disable email/password and other providers, and add the exact Raashan redirect URL to the allowlist. The production callback is https://raashan-pi.vercel.app/?auth=google. Set the site URL to https://raashan-pi.vercel.app/ as well.
-3. Run scripts/gmail-signup-hook.sql in the Raashan project's SQL Editor. Enable the Before User Created hook and select public.raashan_verified_gmail_signup. This blocks creation of non-Gmail users in Supabase itself.
-4. Verify a new Gmail signup, a returning Gmail sign-in, and rejection of a non-Gmail Google account on a Vercel preview with its callback allowed. Verify existing society accounts can link their Google identity to their original user ID before switching production. Provision or update memberships using the existing roster process.
-5. Deploy to production after validation. The Vercel project also needs its existing server-side Supabase storage secret to open society deals and run checkout.
+1. Configure a Google web OAuth client with the callback URL shown by Supabase. Enable Google and Email in Supabase Authentication. Keep Confirm email enabled and allow new signups. Keep unrelated providers disabled.
+2. Set the Site URL to https://raashan-pi.vercel.app/. Add https://raashan-pi.vercel.app/?auth=google to Redirect URLs. Both sign-in flows use this callback. Add the preview URL with the same query parameter for preview testing.
+3. Apply scripts/gmail-signup-hook.sql and configure public.raashan_verified_gmail_signup as the Before User Created hook. It restricts Supabase registrations to Gmail through the Google and email providers. Supabase must confirm the email before a password session is accepted.
+4. Connect custom SMTP under Authentication → Emails for public verification email delivery. Keep the default signup email confirmation link, or use a template that preserves it.
+5. Test signup with an unused Gmail, reject password sign-in before email confirmation, click the link, and verify password sign-in. Verify Google sign-in and rejection of non-Gmail signup. Provision society membership separately through the existing roster process.
 
-Keep provider secrets in Supabase and the storage secret in Vercel. No credentials are needed in source control.
+Store Google and SMTP credentials in Supabase. Vercel still needs the server-side Supabase storage secret for the society marketplace and checkout.

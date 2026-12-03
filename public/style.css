@@ -196,3 +196,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
     68% { translate: 0 7px -8px; rotate: x -5deg; }
   }
 }
+
+.auth-forms { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(260px,100%),1fr)); gap: 24px; margin-top: 20px; }
+.auth-forms form { align-content: start; padding: 16px; border: 1px solid var(--line); border-radius: 14px; }
+.form-status:empty { display: none; }

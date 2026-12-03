@@ -116,3 +116,5 @@ footer .wrap { display: flex; justify-content: space-between; gap: 10px; }
 @media(prefers-reduced-motion: reduce) {
   *,*::before,*::after { transition: none!important; scroll-behavior: auto!important; }
 }
+
+.tier-preview { font-size: .82rem; line-height: 1.45; margin: .55rem 0 0; }

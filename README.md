@@ -1,5 +1,13 @@
 # Raashan
 
+A group-buying marketplace where neighbours pool pantry orders and unlock wholesale price tiers.
+
+**[Open the Vercel site](https://raashan-pi.vercel.app)**
+
+## Deployment and demo
+
+The hosted storefront responds. Cloud checkout requires the server-side Supabase secret. The local demo supports a complete simulated order, refund, and pickup flow.
+
 Neighbours pool orders for pantry staples, unlock a common wholesale price, and collect packs at their society. This implementation targets a one-society pilot with 20 catalogue items and four roles.
 
 ## Run and verify

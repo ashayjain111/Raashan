@@ -106,8 +106,8 @@ function render(){
     button.textContent=button.dataset.tab==='deals'?'Deals':(!market||market.role==='resident')?'My orders':'Dashboard';
   });
   if(!config.demo&&!session){
-    main.innerHTML=hero('Society group buying','#sign-in-section','Sign in to browse deals')+
-      '<section id="sign-in-section" class="panel section"><h2>Sign in or create an account</h2><p class="muted">Use a verified @gmail.com account. Google verifies your email, and your society invitation unlocks deals.</p><div class="google-sign-in"><button class="primary" type="button" data-action="google">Continue with Google</button></div></section>';
+    main.innerHTML=hero('Society group buying','#sign-in-section','Create an account or sign in')+
+      '<section id="sign-in-section" class="panel section"><h2>Create your Raashan account</h2><p class="muted">New here? Choose your Gmail account to create your Raashan account. A society invitation unlocks deals.</p><div class="google-sign-in"><button class="primary" type="button" data-action="google">Create account with Google</button></div><p class="muted">Already have a Raashan account?</p><div class="google-sign-in"><button class="secondary" type="button" data-action="google">Sign in with Google</button></div></section>';
     return;
   }
   if(!market)return;
